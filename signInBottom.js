@@ -1,12 +1,11 @@
 // ==UserScript==
 // @name         SignInBottom
 // @namespace    https://github.com/0BlueYan0
-// @version      1.5.0
-// @description  Generate a bottom link.
+// @version      1.6.0
+// @description  在課程側欄加入「點名」捷徑，點擊直接開啟 QRcode 點名頁（僅在有點名權限的課程顯示）
 // @author       0BlueYan0
 // @match        https://ilearn.fcu.edu.tw/course/view.php?id=*
-// @grant        GM_getValue
-// @grant        GM_setValue
+// @grant        none
 // @inject-into  content
 // @license      MIT
 // @downloadURL  https://update.greasyfork.org/scripts/512116/SignInBottom.user.js
@@ -14,51 +13,31 @@
 // ==/UserScript==
 
 (function() {
-    const userAgent = navigator.userAgent;
-    const currentUrl = window.location.href;
-    let safari = false;
+    // ===== 1.6.0 變更 =====
+    // 1. 點名連結改為直接複製課程側欄區塊裡的官方 log_app=03D 連結：
+    //    https://ilearn.fcu.edu.tw/apps/apps_sso.php?log_app=03D&courseid=<id>&...
+    //    伺服器會 303 → signin.fcu.edu.tw/ClockIn/QRcodeCourse.aspx?msg=<token>
+    //    → 該頁每 7 秒輪換顯示 QRcode（上課時段）。
+    // 2. 加上顯示條件：只有課程頁本身已有官方點名連結（= 你在該課有
+    //    教師/助理教師角色）才插入捷徑；學生課程不再出現會被丟回首頁的死連結。
+    // 3. 連結直接取自 DOM，不再需要快取（移除 GM_getValue/GM_setValue 邏輯）。
 
-    // 快取 key 加上版本前綴，讓舊版產生的 course= 壞連結自動失效
-    const cacheKey = 'signInBottom:v2:' + currentUrl;
+    'use strict';
 
-    if (userAgent.indexOf('Safari') > -1 && userAgent.indexOf('Chrome') === -1) {
-        console.log('使用的是 Safari 瀏覽器');
-        safari = true;
-        const Link = localStorage.getItem(cacheKey);
-        if (Link !== null) {
-            createBottom(Link);
-            console.log("get success");
-            return;
-        }
-    } else {
-        const Link = GM_getValue(cacheKey, false);
-        if (Link !== false) {
-            createBottom(Link);
-            console.log("get success");
-            return;
-        }
+    // 官方點名連結存在 = iLearn 伺服器端已確認此帳號在這門課有點名權限
+    const officialLink = document.querySelector('a[href*="apps_sso.php"][href*="log_app=03D"]');
+    if (!officialLink) {
+        return; // 學生課程：不插入（避免點了被 303 回 iLearn 首頁的死連結）
     }
 
-    // 點名只認 Moodle 課程 id，直接從課程網址取得：
-    // https://ilearn.fcu.edu.tw/course/view.php?id=131856 -> 131856
-    const courseId = new URL(currentUrl).searchParams.get('id');
-    if (!courseId) {
-        console.error('SignInBottom: 無法從網址取得課程 id');
-        return;
-    }
-
-    const signInLink = "https://ilearn.fcu.edu.tw/apps/apps_sso.php?log_app=03D&courseid=" + encodeURIComponent(courseId) + "&log_lang=tw&log_block=FCU%E8%AA%B2%E5%8B%99%E5%B7%A5%E5%85%B7&sys_name=%E9%BB%9E%E5%90%8D";
-
-    createBottom(signInLink);
-    if (safari === false) {
-        GM_setValue(cacheKey, signInLink);
-    } else {
-        localStorage.setItem(cacheKey, signInLink);
-    }
-    console.log("set success");
+    createBottom(officialLink.href);
 
     function createBottom(signInLink) {
         const ul = document.querySelector('#inst36323 > div > div > ul');
+        if (!ul) {
+            console.warn('SignInBottom: 找不到側欄區塊 #inst36323，版面可能已改版');
+            return;
+        }
 
         const li = document.createElement('li');
         li.setAttribute('class', 'r1');
@@ -79,7 +58,10 @@
         a.innerHTML += '點名';
 
         const reference = document.querySelector('#inst36323 > div > div > ul > li:nth-child(6)');
-
-        ul.insertBefore(li, reference);
+        if (reference) {
+            ul.insertBefore(li, reference);
+        } else {
+            ul.appendChild(li);
+        }
     }
 })();
